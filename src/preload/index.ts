@@ -1,23 +1,39 @@
-// src/preload/index.js
-import { contextBridge, ipcRenderer } from 'electron'
+// src/preload/index.ts
+import { contextBridge, ipcRenderer, desktopCapturer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
-// 커스텀 API
-const api = {
-  // 메인 프로세스에서 오는 모드 변경 신호를 받기 위한 리스너
-  onModeChange: (callback) => ipcRenderer.on('mode-change', (_event, value) => callback(value))
+interface CustomApi {
+  onModeChange: (callback: (mode: string) => void) => void
+  closeApp: () => void
+  // ★ 창 목록 가져오는 함수 (썸네일 포함)
+  getSources: () => Promise<Electron.DesktopCapturerSource[]>
+}
+
+const api: CustomApi = {
+  onModeChange: (callback) =>
+    ipcRenderer.on('mode-change', (_event, value) => callback(value as string)),
+  closeApp: () => ipcRenderer.send('close-app'),
+
+  getSources: async () => {
+    // 화면(screen)과 프로그램 창(window) 모두 가져옴
+    return await desktopCapturer.getSources({
+      types: ['window', 'screen'],
+      thumbnailSize: { width: 300, height: 300 },
+      fetchWindowIcons: true
+    })
+  }
 }
 
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api) // 우리가 만든 api 노출
+    contextBridge.exposeInMainWorld('api', api)
   } catch (error) {
     console.error(error)
   }
 } else {
-  // @ts-ignore (define in dts)
+  // @ts-ignore (types)
   window.electron = electronAPI
-  // @ts-ignore (define in dts)
+  // @ts-ignore (types)
   window.api = api
 }
